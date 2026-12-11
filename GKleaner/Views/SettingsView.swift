@@ -117,8 +117,19 @@ struct SettingsView: View {
                 Text("The first full scan can take 30 minutes or more on a large library. Keep GKleaner open, ideally while charging. Later scans only check new photos.")
             }
 
+            Section {
+                Toggle("Show place names", isOn: $model.settings.namePlaces)
+                if !model.placeNames.isEmpty {
+                    Button("Forget place names", role: .destructive) { model.clearPlaceNames() }
+                }
+            } header: {
+                Text("Places")
+            } footer: {
+                Text("When on, GKleaner asks Apple Maps for the town name of each area (about 10 km) your photos were taken in. Only those approximate points are sent, never photos. Everything else stays on this iPhone.")
+            }
+
             Section("Privacy") {
-                Text("GKleaner checks your photos on this iPhone only. Nothing is uploaded, and there's no account or tracking.")
+                Text("GKleaner checks your photos on this iPhone only. No photos are uploaded, and there's no account or tracking. If you turn on place names, approximate areas are sent to Apple Maps to look up town names.")
                     .font(.footnote)
             }
         }

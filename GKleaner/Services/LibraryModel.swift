@@ -1,3 +1,4 @@
+import CoreLocation
 import Foundation
 import Observation
 import Photos
@@ -39,6 +40,9 @@ final class LibraryModel {
             settings.save()
             updateIdleTimer()
             rebuildDerived()
+            if settings.namePlaces && !oldValue.namePlaces {
+                Task { await namePlaces() }
+            }
         }
     }
 
@@ -56,6 +60,15 @@ final class LibraryModel {
     private(set) var storageHistory: [StorageSample] = StorageHistory.load()
     private(set) var guideRecords: [String: GuideRecord] = GuideStore.load()
     private(set) var fileFolders: [WatchedFolder] = FileFinder.loadFolders()
+
+    // Browse filters.
+    private(set) var places: [PlaceSummary] = []
+    private(set) var events: [PhotoEvent] = []
+    /// First day of each month that has photos, newest first.
+    private(set) var months: [Date] = []
+    private(set) var placeNames: [String: String] = PlaceNames.load()
+    private(set) var isNamingPlaces = false
+    @ObservationIgnored private var albumMemberCache: [String: Set<String>] = [:]
 
     private(set) var duplicateGroups: [DuplicateGroup] = []
     private(set) var similarGroups: [DuplicateGroup] = []
@@ -159,6 +172,8 @@ final class LibraryModel {
             self.rebuildDerived()
             self.persist()
             self.recordStorage()
+            self.albumMemberCache.removeAll()
+            Task { await self.namePlaces() }
             if self.rescanWhenDone {
                 self.rescanWhenDone = false
                 self.startIndexing()
@@ -274,6 +289,11 @@ final class LibraryModel {
             return BreakdownRow(id: bucket.id, title: bucket.title, systemImage: bucket.systemImage, summary: summary)
         }
 
+        // Browse lists.
+        places = Browse.places(all, names: placeNames)
+        events = Browse.events(all, names: placeNames)
+        months = Browse.months(all)
+
         // Smart cleanups.
         cleanups = SmartCleanup.builtIns(settings)
         var summaries: [String: Summary] = [:]
@@ -361,7 +381,10 @@ final class LibraryModel {
     }
 
     private func filtered(_ criteria: FilterCriteria, now: Date) -> [AssetRecord] {
-        let ctx = filterContext
+        var ctx = filterContext
+        if let albumID = criteria.albumID {
+            ctx.albumMembers = albumMembers(albumID)
+        }
         return records.values.filter { record in
             guard criteria.matches(record, ctx: ctx, now: now) else { return false }
             return criteria.showProtected || protectionCache[record.id] == nil
@@ -504,6 +527,60 @@ final class LibraryModel {
         if decideLater.count != laterBefore { JSONDefaults.save(decideLater, key: JSONDefaults.Keys.decideLater) }
         if keptReviews.count != keptBefore { JSONDefaults.save(keptReviews, key: JSONDefaults.Keys.keptReviews) }
         if temporary.count != tempBefore { JSONDefaults.save(temporary, key: JSONDefaults.Keys.temporary) }
+    }
+
+    // MARK: - Browse: albums and place names
+
+    func albums() -> [AlbumInfo] { AlbumInfo.all() }
+
+    private func albumMembers(_ albumID: String) -> Set<String> {
+        if let cached = albumMemberCache[albumID] { return cached }
+        let ids = AlbumInfo.memberIDs(albumID)
+        albumMemberCache[albumID] = ids
+        return ids
+    }
+
+    var years: [Int] {
+        let calendar = Calendar.current
+        return Array(Set(months.map { calendar.component(.year, from: $0) })).sorted(by: >)
+    }
+
+    var unnamedPlaceCount: Int { places.filter { !$0.isNamed }.count }
+
+    /// Looks up names for the busiest unnamed areas with Apple Maps, if the user allowed it.
+    /// Only the centre of each ~10 km square is sent; never photos.
+    func namePlaces(limit: Int = 40) async {
+        guard settings.namePlaces, !isNamingPlaces else { return }
+        let cells = Browse.busiestCells(Array(records.values)).filter { placeNames[$0] == nil }.prefix(limit)
+        guard !cells.isEmpty else { return }
+        isNamingPlaces = true
+        defer { isNamingPlaces = false }
+        let geocoder = CLGeocoder()
+        var named = 0
+        for cell in cells {
+            guard let c = PlaceCell.coordinate(cell) else { continue }
+            do {
+                let marks = try await geocoder.reverseGeocodeLocation(CLLocation(latitude: c.latitude, longitude: c.longitude))
+                placeNames[cell] = PlaceNames.name(for: marks.first) ?? PlaceCell.label(cell)
+                named += 1
+            } catch {
+                if let clError = error as? CLError, clError.code == .network { break }
+            }
+            // Apple limits how fast names can be looked up.
+            try? await Task.sleep(for: .milliseconds(1300))
+            if named > 0 && named % 10 == 0 {
+                PlaceNames.save(placeNames)
+                rebuildDerived()
+            }
+        }
+        PlaceNames.save(placeNames)
+        rebuildDerived()
+    }
+
+    func clearPlaceNames() {
+        placeNames = [:]
+        PlaceNames.save(placeNames)
+        rebuildDerived()
     }
 
     // MARK: - Storage history (SH-1 to SH-3)

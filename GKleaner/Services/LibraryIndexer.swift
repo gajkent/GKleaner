@@ -420,6 +420,10 @@ extension AssetRecord {
             contentHash: nil,
             hasLocation: asset.location != nil
         )
+        if let coordinate = asset.location?.coordinate {
+            latitude = coordinate.latitude
+            longitude = coordinate.longitude
+        }
     }
 }
 

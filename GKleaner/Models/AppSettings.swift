@@ -98,6 +98,9 @@ struct AppSettings: Codable, Equatable, Sendable {
     var exportMonthFolders = false
     var temporaryDefaultDays = 7
 
+    /// Look up place names with Apple Maps (sends approximate areas, never photos).
+    var namePlaces = false
+
     var largePhotoBytes: Int64 { Int64(largePhotoMB) * 1_000_000 }
     var largeVideoBytes: Int64 { Int64(largeVideoMB) * 1_000_000 }
 
@@ -122,6 +125,7 @@ struct AppSettings: Codable, Equatable, Sendable {
         exportDestination = try c.decodeIfPresent(ExportDestination.self, forKey: .exportDestination) ?? d.exportDestination
         exportMonthFolders = try c.decodeIfPresent(Bool.self, forKey: .exportMonthFolders) ?? d.exportMonthFolders
         temporaryDefaultDays = try c.decodeIfPresent(Int.self, forKey: .temporaryDefaultDays) ?? d.temporaryDefaultDays
+        namePlaces = try c.decodeIfPresent(Bool.self, forKey: .namePlaces) ?? d.namePlaces
     }
 
     private static let key = "GKleaner.settings.v1"

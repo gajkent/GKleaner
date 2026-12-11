@@ -113,6 +113,51 @@ enum CleanupTag: String, CaseIterable, Codable, Identifiable, Sendable {
 struct FilterContext: Sendable {
     var tags: [String: Set<CleanupTag>]
     var scores: [String: Int]
+    /// Items in the album the filter asks for, if it asks for one.
+    var albumMembers: Set<String>? = nil
+}
+
+/// Where a photo was taken.
+enum LocationFilter: Codable, Hashable, Sendable {
+    case withLocation
+    case withoutLocation
+    /// One named place: the ~10 km squares that share the name.
+    case place(name: String, cells: Set<String>)
+
+    var title: String {
+        switch self {
+        case .withLocation: "Has a location"
+        case .withoutLocation: "No location"
+        case let .place(name, _): name
+        }
+    }
+}
+
+/// How many people are in the photo (from face detection).
+enum PeopleFilter: String, Codable, CaseIterable, Identifiable, Sendable {
+    case nobody, anyone, one, two, group
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .nobody: "No people"
+        case .anyone: "With people"
+        case .one: "One person"
+        case .two: "Two people"
+        case .group: "Three or more"
+        }
+    }
+
+    func matches(faces: Int) -> Bool {
+        switch self {
+        case .nobody: faces == 0
+        case .anyone: faces > 0
+        case .one: faces == 1
+        case .two: faces == 2
+        case .group: faces >= 3
+        }
+    }
 }
 
 enum SortOrder: String, Codable, CaseIterable, Identifiable, Sendable {
@@ -146,6 +191,19 @@ struct FilterCriteria: Codable, Hashable, Sendable {
     var sort: SortOrder = .highestScore
     var showProtected = false
 
+    // Browse filters. Optional so saved cleanups from earlier versions still load.
+
+    /// Taken on or after this moment.
+    var dateFrom: Date? = nil
+    /// Taken before this moment.
+    var dateTo: Date? = nil
+    /// How the date range is described, for example "March 2026" or an event title.
+    var dateLabel: String? = nil
+    var location: LocationFilter? = nil
+    var people: PeopleFilter? = nil
+    var albumID: String? = nil
+    var albumTitle: String? = nil
+
     func matches(_ record: AssetRecord, ctx: FilterContext, now: Date) -> Bool {
         if let kind, record.kind != kind { return false }
         if let olderThanDays {
@@ -156,7 +214,34 @@ struct FilterCriteria: Codable, Hashable, Sendable {
         if !requiredTags.isEmpty, !requiredTags.isSubset(of: tags) { return false }
         if !anyOfTags.isEmpty, anyOfTags.isDisjoint(with: tags) { return false }
         if let minScore, (ctx.scores[record.id] ?? 0) < minScore { return false }
+        if dateFrom != nil || dateTo != nil {
+            guard let date = record.creationDate else { return false }
+            if let dateFrom, date < dateFrom { return false }
+            if let dateTo, date >= dateTo { return false }
+        }
+        if let location {
+            switch location {
+            case .withLocation:
+                if !(record.hasCoordinates || record.hasLocation == true) { return false }
+            case .withoutLocation:
+                if record.hasCoordinates || record.hasLocation == true { return false }
+            case let .place(_, cells):
+                guard let cell = record.placeCell, cells.contains(cell) else { return false }
+            }
+        }
+        if let people {
+            guard let faces = record.faceCount, faces >= 0, people.matches(faces: faces) else { return false }
+        }
+        if albumID != nil {
+            guard let members = ctx.albumMembers, members.contains(record.id) else { return false }
+        }
         return true
+    }
+
+    /// Short description of the browse filters, for titles.
+    var browseDescription: String? {
+        let parts = [dateLabel, location?.title, people?.title, albumTitle].compactMap { $0 }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 }
 

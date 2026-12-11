@@ -64,7 +64,20 @@ struct AssetRecord: Codable, Identifiable, Hashable, Sendable {
     var similarEdges: [String: Double]?
     var similarityChecked: Bool?
 
+    // Browse filters. Filled in from Photos on every scan.
+
+    var latitude: Double?
+    var longitude: Double?
+
     var bytes: Int64 { fileSize ?? 0 }
+
+    var hasCoordinates: Bool { latitude != nil && longitude != nil }
+
+    /// Area of about 10 km that the photo was taken in, for grouping by place. nil without a location.
+    var placeCell: String? {
+        guard let latitude, let longitude else { return nil }
+        return PlaceCell.key(latitude: latitude, longitude: longitude)
+    }
 
     var isUtilityCapture: Bool { isScreenshot || isScreenRecording }
 

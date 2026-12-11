@@ -71,6 +71,23 @@ struct CleanupsView: View {
                 }
             }
 
+            Section {
+                NavigationLink {
+                    EventListView()
+                } label: {
+                    Label("Events", systemImage: "calendar")
+                }
+                NavigationLink {
+                    PlaceListView()
+                } label: {
+                    Label("Places", systemImage: "map")
+                }
+            } header: {
+                Text("Browse")
+            } footer: {
+                Text("For date ranges, people and albums, use Build your own filter below.")
+            }
+
             Section("Beyond photos") {
                 NavigationLink {
                     AppGuideListView()
@@ -127,6 +144,8 @@ struct FilterBuilderView: View {
                 .pickerStyle(.segmented)
             }
 
+            BrowseFilterSections(criteria: $criteria)
+
             ForEach(TagGroup.allCases) { group in
                 Section {
                     ForEach(CleanupTag.allCases.filter { $0.group == group }) { tag in
@@ -172,7 +191,7 @@ struct FilterBuilderView: View {
 
             Section {
                 NavigationLink {
-                    AssetGridView(title: "Custom filter", criteria: criteria)
+                    AssetGridView(title: criteria.browseDescription ?? "Custom filter", criteria: criteria)
                 } label: {
                     HStack {
                         Text("Show results")
