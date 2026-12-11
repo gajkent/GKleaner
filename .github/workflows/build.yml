@@ -1,0 +1,74 @@
+# Builds GKleaner on a GitHub-hosted Mac and produces an unsigned .ipa
+# that Sideloadly or AltStore on Windows can sign with a free Apple ID.
+name: Build GKleaner
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 40
+
+    steps:
+      - name: Get the code
+        uses: actions/checkout@v4
+
+      - name: Choose the newest Xcode 26
+        run: |
+          XCODE=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1)
+          if [ -z "$XCODE" ]; then XCODE=/Applications/Xcode.app; fi
+          sudo xcode-select -s "$XCODE"
+          xcodebuild -version
+
+      - name: Build the app (unsigned)
+        run: |
+          set -o pipefail
+          xcodebuild \
+            -project GKleaner.xcodeproj \
+            -target GKleaner \
+            -configuration Release \
+            -sdk iphoneos \
+            SYMROOT="$PWD/build" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build 2>&1 | tee build.log
+
+      - name: List errors for Claude
+        if: failure()
+        run: |
+          {
+            echo "## Build errors"
+            echo "Copy everything in the box below and paste it to Claude."
+            echo '```'
+            grep -E "(error|warning: .*will be an error):" build.log | sed "s|$PWD/||" | sort -u | head -150
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Package as .ipa
+        run: |
+          mkdir -p Payload
+          cp -R build/Release-iphoneos/GKleaner.app Payload/
+          zip -qry GKleaner-unsigned.ipa Payload
+          ls -lh GKleaner-unsigned.ipa
+          {
+            echo "## Build succeeded"
+            echo "Download **GKleaner-ipa** below, unzip it, and open GKleaner-unsigned.ipa with Sideloadly."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload the .ipa
+        uses: actions/upload-artifact@v4
+        with:
+          name: GKleaner-ipa
+          path: GKleaner-unsigned.ipa
+          retention-days: 30
+
+      - name: Upload the full build log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log
+          path: build.log
+          retention-days: 14
