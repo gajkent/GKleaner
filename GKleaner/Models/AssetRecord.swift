@@ -88,7 +88,7 @@ struct AssetRecord: Codable, Identifiable, Hashable, Sendable {
 }
 
 /// A count and total size of a set of items.
-struct Summary: Equatable, Sendable {
+struct Summary: Hashable, Sendable {
     var count = 0
     var bytes: Int64 = 0
 
